@@ -18,10 +18,8 @@ OCR-Augmented Semantic Reranking: Bridges the terminology gap between user queri
 Local, Privacy-Preserving Synthesis: Executes multimodal reasoning entirely locally using Qwen2.5-VL via Ollama, ensuring institutional data never leaves the premises for visual analysis.
 Situational UI Awareness: The frontend widget inherently understands the user's navigational state, forcing the retrieval engine to prioritize context from the currently active HTML page.
 2. Multimodal Architecture & Pipeline
-Padfoot utilizes a decoupled, parallel-stream architecture designed to handle the high computational demands of multimodal RAG while maintaining a responsive user experience.
-
-The Reasoning Pipeline Flow
-[User Query & State]
+Padfoot utilizes a decoupled, parallel-stream architecture designed to handle the high computational demands of multimodal RAG while maintaining a responsive user experience
+The Reasoning Pipeline Flow[User Query & State]
       │
       ├─► Captures current HTML filename via widget.js
       ▼
@@ -57,7 +55,7 @@ The Reasoning Pipeline Flow
       ├─► [SUCCESS] ──► Ollama (Qwen2.5-VL 3B) generates multi-image contextual answer
       │
       └─► [FAILURE/TIMEOUT/NO IMAGES] ──► Fallback to Gemini 2.5 Flash (Text Only)
-3. Deep-Dive: Contextual Multimodal Reasoning
+      3. Deep-Dive: Contextual Multimodal Reasoning
 Text-Grounded Retrieval Strategy
 The architectural philosophy of Padfoot is: "Retrieve workflows, not isolated screenshots." Image embeddings (like SigLIP) are excellent at finding pictures of "a login screen," but they lack the semantic density to answer how to bypass the login screen's specific SSH error.
 
@@ -148,4 +146,31 @@ Semantic Retrieval Caching: Integrating Redis to cache high-confidence, exact-ma
 Conversational State Persistence: Moving beyond stateless requests by introducing session IDs and conversation history memory buffers.
 Advanced Workflow Graph Traversal: Mapping the HTML hyperlinking structure into a directed graph, allowing the retrieval engine to automatically pull context from "Next Page" or "Previous Page" links during troubleshooting.
 Asynchronous Multimodal Batching: Optimizing the Ollama payload pipeline to handle highly concurrent visual queries more efficiently on shared GPU infrastructure.
-Agentic Orchestration: Allowing the VLM to execute specialized sub-routines (e.g., querying server status APIs) if the documentation context suggests an operational outage
+Agentic Orchestration: Allowing the VLM to execute specialized sub-routines (e.g., querying server status APIs) if the documentation context suggests an operational outage.
+About
+No description, website, or topics provided.
+Resources
+Readme
+Activity
+Stars
+0 stars
+Watchers
+0 watching
+Forks
+0 forks
+Report repository
+Releases
+No releases published
+Contributors
+1
+ (1)
+@chaitanyav23
+chaitanyav23Chaitanya Vishnoi
+Languages
+Python
+65.2%
+CSS
+18.7%
+JavaScript
+16.1%
+Footer
