@@ -1,260 +1,253 @@
 # padfoot-A-Multimodal-Knowledge-Retrieval-Engine
-🐾 Padfoot
-Contextual Multimodal Documentation Assistant
+# Padfoot: Contextual Multimodal Documentation Assistant
+
+A context-aware, multimodal Retrieval-Augmented Generation (RAG) system designed for technical documentation and institutional knowledge bases.
+
+Padfoot goes beyond conventional text-only RAG systems by connecting written documentation with embedded screenshots, diagrams, and sequential UI workflows. It retrieves relevant documentation, identifies associated visual context, and uses multimodal reasoning to generate contextually grounded responses.
+
+Initially developed for the **IIT Kanpur Computer Centre's legacy documentation repository**, Padfoot follows an augmentation-over-replacement philosophy: introducing modern AI capabilities without compromising the speed, security, and cacheability of the existing static-first web architecture.
+
+---
+
+## 1. System Overview
+
+Technical documentation is inherently multimodal. Procedural guides, server configurations, and software troubleshooting instructions frequently depend on visual aids such as screenshots, error dialogues, UI workflows, and architectural diagrams.
+
+Traditional text-only RAG systems struggle with this.
+
+A retrieved instruction such as "Click the Advanced Settings gear" is incomplete without the corresponding screenshot showing where that gear is located. Similarly, conventional Vision-Language systems operating on isolated images lack the broader semantic context of the surrounding documentation.
+
+**Padfoot bridges this gap through text-grounded multimodal retrieval.**
+
+Instead of retrieving isolated paragraphs or screenshots, it identifies relevant documentation first and subsequently retrieves the visual assets associated with those specific sections.
+
+### Core Capabilities
+
+- **Text-Grounded Multimodal Retrieval:** Uses documentation text as the primary semantic anchor before aggregating associated visual context.
+- **Sequential Workflow Awareness:** Groups multiple screenshots to understand procedural transitions and changing UI states.
+- **OCR-Augmented Semantic Reranking:** Combines semantic image similarity with OCR-based textual matching to improve screenshot relevance.
+- **Local, Privacy-Preserving Synthesis:** Performs multimodal reasoning locally using Qwen2.5-VL through Ollama.
+- **Situational UI Awareness:** Captures the user's current documentation page and prioritizes relevant contextual information during retrieval.
+- **Graceful Inference Fallback:** Switches to Gemini 2.5 Flash when local multimodal inference fails, times out, or relevant images are unavailable.
+
+---
 
-Retrieve workflows, not just paragraphs.
+## 2. System Architecture
+
+Padfoot implements a decoupled retrieval architecture combining semantic text search, visual retrieval, contextual reranking, and multimodal inference.
+
+### End-to-End Retrieval Pipeline
+
+```text
+[User Query & State]
+        |
+        |--> Captures current HTML filename via widget.js
+        |
+        v
+[Hybrid Text Retrieval] (Primary Signal)
+        |
+        |--> Embeds query via all-MiniLM-L6-v2
+        |--> Local Boost: Queries ChromaDB specifically for current page
+        |--> Global Search: Retrieves supplementary context
+        |
+        v
+[Page Context Identification]
+        |
+        |--> Extracts unique source pages from retrieved text chunks
+        |
+        v
+[Image Candidate Retrieval] (Secondary Signal)
+        |
+        |--> Embeds query via SigLIP (google/siglip-base-patch16-224)
+        |--> Retrieves top 15 candidate screenshots from image_embeddings
+        |
+        v
+[Contextual Grouping & Reranking]
+        |
+        |--> Calculates OCR Overlap (query terms vs. extracted image text)
+        |--> Applies Page-Match Bonus (prioritizes images from identified text pages)
+        |--> Sorts by composite score:
+        |       Distance - (OCR_Overlap * 0.12) - Page_Match_Bonus
+        |
+        v
+[Multimodal Assembly]
+        |
+        |--> Resizes top images to 384x384 and applies JPEG compression
+        |--> Aggregates sequential OCR text blocks
+        |--> Compiles final prompt:
+        |       Text Chunks + OCR Data + Multiple Images
+        |
+        v
+[Inference Routing]
+        |
+        |--> [SUCCESS]
+        |       |
+        |       v
+        |   Ollama (Qwen2.5-VL 3B)
+        |       |
+        |       v
+        |   Multi-image contextual reasoning
+        |
+        |
+        |--> [FAILURE / TIMEOUT / NO IMAGES]
+                |
+                v
+            Gemini 2.5 Flash
+                |
+                v
+            Text-only RAG fallback
+```
 
-Padfoot is a context-aware, multimodal Retrieval-Augmented Generation (RAG) assistant designed for technical documentation and institutional knowledge bases. It goes beyond conventional text-only RAG by understanding the relationships between written instructions, procedural workflows, UI screenshots, and architectural diagrams.
+---
 
-Built initially for the IIT Kanpur Computer Centre's legacy documentation repository, Padfoot introduces intelligent assistance directly into existing static HTML documentation without requiring a complete frontend rewrite.
+## 3. Contextual Multimodal Reasoning
 
-Its core philosophy is augmentation over replacement: bringing modern AI capabilities to legacy documentation while preserving the performance, security, and cacheability of static-first web architecture.
+### 3.1 Text-Grounded Retrieval Strategy
 
-✨ Key Features
-Text-Grounded Multimodal Retrieval: Uses documentation text as the primary semantic anchor before retrieving associated screenshots and diagrams.
-Sequential Workflow Awareness: Analyzes multiple related screenshots together to understand UI transitions and multi-step procedures.
-OCR-Augmented Image Reranking: Combines SigLIP image embeddings with EasyOCR text extraction to improve visual retrieval relevance.
-Page-Aware Retrieval: Prioritizes content and visual assets belonging to the currently active documentation page.
-Local Vision-Language Inference: Uses Qwen2.5-VL through Ollama for privacy-preserving multimodal reasoning.
-Intelligent Fallback Routing: Falls back to Gemini 2.5 Flash for text-only RAG when local multimodal inference is unavailable.
-Non-Invasive Frontend Integration: Injects a lightweight floating assistant into existing static HTML pages without rebuilding the documentation website.
-🏗️ System Architecture
+The central architectural principle behind Padfoot is:
 
-Padfoot implements a decoupled retrieval pipeline consisting of two interconnected streams: text retrieval and visual retrieval.
+**Retrieve workflows, not isolated screenshots.**
 
-The text stream establishes semantic context, while the visual stream retrieves and reranks screenshots associated with the identified documentation pages.
+Image embeddings such as SigLIP are effective at identifying visually similar images, but visual similarity alone cannot establish whether a screenshot explains a specific technical issue.
 
-Retrieval and Reasoning Pipeline
-mermaid
-flowchart TD
-    A["User Query + Current Page Context"] --> B["Hybrid Text Retrieval"]
+For example, a query about an SSH authentication error might retrieve several login-related screenshots. However, only the screenshot belonging to the relevant troubleshooting procedure provides useful context.
 
-    B --> C["MiniLM Query Embedding"]
-    C --> D["ChromaDB Retrieval"]
+Padfoot therefore treats text retrieval as the dominant signal.
 
-    D --> E["Page Context Identification"]
-    E --> F["Extract Relevant Source Pages"]
+The retrieval process:
 
-    A --> G["Image Query Embedding"]
-    G --> H["SigLIP Image Retrieval"]
+1. Queries the MiniLM text index to identify relevant documentation.
+2. Extracts the source pages associated with retrieved text chunks.
+3. Uses these pages to guide subsequent image retrieval.
+4. Prioritizes screenshots belonging to the identified documentation pages.
 
-    F --> I["Contextual Image Reranking"]
-    H --> I
+This establishes a relationship between semantic context and visual evidence, reducing the likelihood of retrieving unrelated screenshots.
 
-    I --> J["OCR Overlap + Page Matching"]
-    J --> K["Multimodal Context Assembly"]
+### 3.2 Sequential Multi-Image Reasoning
 
-    E --> K
+A single screenshot is rarely sufficient to explain a technical procedure.
 
-    K --> L["Text Chunks + OCR + Screenshots"]
+Padfoot aggregates a contextual cluster of screenshots (up to `MAX_IMAGES_TO_VLM`) associated with the retrieved documentation.
 
-    L --> M{"Local VLM Available?"}
+These images are passed together to Qwen2.5-VL, allowing the model to:
 
-    M -->|Yes| N["Ollama + Qwen2.5-VL"]
-    M -->|No / Timeout / No Images| O["Gemini 2.5 Flash"]
+- Examine multiple UI states simultaneously.
+- Understand transitions between procedural steps.
+- Associate written instructions with their corresponding screenshots.
+- Generate explanations using both textual and visual evidence.
 
-    N --> P["Contextual Answer"]
-    O --> P
+### 3.3 OCR-Augmented Image Reranking
 
-    P --> Q["Frontend Widget"]
+Dense image embeddings are useful for semantic similarity but can struggle with exact technical terminology.
 
-1. Hybrid Text Retrieval — Primary Signal
+For example, a user searching for "IP Configuration" might be referring to a screenshot containing a network configuration panel without that exact phrase appearing in its visual description.
 
-Text retrieval establishes the semantic foundation of every query.
+Padfoot addresses this terminology gap using EasyOCR during the ingestion phase.
 
-Embeds user queries using all-MiniLM-L6-v2.
-Searches the persistent ChromaDB vector store.
-Applies a local retrieval boost to content belonging to the currently active HTML page.
-Performs global retrieval to supplement page-specific context.
-Extracts unique source pages from the retrieved text chunks.
+During retrieval, the `rerank_and_group_images` function evaluates:
 
-The resulting source pages become contextual anchors for subsequent image retrieval.
+- OCR overlap between query terms and extracted image text.
+- Documentation page association between retrieved text and candidate images.
+- Semantic similarity from SigLIP image embeddings.
 
-2. Image Retrieval — Secondary Signal
+The resulting composite score is:
 
-Padfoot uses SigLIP to retrieve visually relevant screenshots from the image embedding collection.
+```text
+Score = Distance
+        - (OCR_Overlap * 0.12)
+        - Page_Match_Bonus
+```
 
-Model: google/siglip-base-patch16-224
-Retrieves the top 15 candidate screenshots.
-Uses the semantic query embedding to identify visually relevant assets.
-Combines visual similarity with OCR and documentation-page relevance.
+This combines semantic visual similarity with explicit textual evidence to improve image selection.
 
-Image retrieval is deliberately subordinate to text retrieval. This prevents unrelated screenshots from influencing the answer simply because they look visually similar to the user's query.
+---
 
-3. OCR-Augmented Contextual Reranking
+## 4. Local VLM Deployment: Ollama & Qwen2.5-VL
 
-During ingestion, EasyOCR extracts textual information from screenshots and stores it alongside image metadata.
+Padfoot prioritizes local multimodal inference through Ollama and Qwen2.5-VL.
 
-During retrieval, the rerank_and_group_images function combines:
+Hugging Face hosted inference was intentionally abandoned due to provider instability, latency variability, and the requirement for on-premise execution in institutional environments.
 
-Visual Similarity: SigLIP embedding distance.
-OCR Overlap: Matching query terminology against extracted screenshot text.
-Page Relevance: Strong preference for images associated with pages identified by text retrieval.
+### 4.1 Hardware Constraints
 
-The composite ranking strategy is:
+Local multimodal inference is memory-intensive. Padfoot is optimized for consumer-grade hardware, specifically targeting NVIDIA RTX 3050 GPUs with 4GB/6GB VRAM.
 
-python
-final_score = (
-    distance
-    - (ocr_overlap * 0.12)
-    - page_match_bonus
-)
+To improve inference reliability and minimize Out-Of-Memory (OOM) failures, the system implements a payload optimization pipeline.
 
+### 4.2 Memory Optimization
 
-Lower scores indicate higher-ranked candidates.
+| Optimization | Implementation |
+|---|---|
+| Image Resizing | `img.thumbnail((384, 384), Image.LANCZOS)` |
+| JPEG Compression | Quality 75 |
+| Context Window | `num_ctx: 1024` |
+| Maximum Output | `num_predict: 128` |
+| GPU Allocation | `num_gpu: 15` |
+| Inference Timeout | 180 seconds |
 
-This approach bridges the terminology gap between natural-language queries and the actual text visible inside screenshots.
+**Image Resizing:** Preserves aspect ratios while reducing the tensor dimensions processed by the vision encoder.
 
-4. Multimodal Context Assembly
+**JPEG Compression:** Reduces the size of image payloads transmitted to the Ollama API.
 
-Rather than sending isolated screenshots to the vision model, Padfoot assembles a contextual group of relevant visual assets.
+**VRAM Management:** Restricts context and output token limits to reduce memory consumption during inference.
 
-The assembly stage:
+### 4.3 Fallback Engineering
 
-Selects the highest-ranked screenshots.
-Resizes images to a maximum of 384 × 384 while preserving aspect ratio.
-Compresses images into JPEG format at quality 75.
-Aggregates associated OCR text blocks.
-Combines retrieved documentation chunks, OCR content, and multiple images into a single inference context.
+Local inference on shared infrastructure can encounter resource contention, queuing, or timeouts.
 
-This allows the vision-language model to reason over multiple related UI states rather than interpreting screenshots independently.
+Padfoot wraps Ollama invocation in an `asyncio.wait_for` block with a 180-second `LLM_TIMEOUT`.
 
-🧠 Multimodal Reasoning
-Retrieve Workflows, Not Isolated Screenshots
+If local multimodal inference fails, exceeds the timeout, or no relevant images are retrieved, the system gracefully falls back to a text-only RAG pipeline powered by Gemini 2.5 Flash.
 
-Traditional text-only RAG retrieves paragraphs without understanding the screenshots that accompany them.
+This ensures that the assistant remains functional even when local multimodal inference is unavailable.
 
-Likewise, conventional visual question-answering systems often analyze individual images without the broader semantic context of the documentation.
+---
 
-Padfoot combines both approaches.
+## 5. Frontend Architecture: Non-Invasive Augmentation
 
-For example, consider a documentation query:
+Padfoot adopts a static-first, zero-framework frontend architecture.
 
-How do I configure the IP settings in this application?
+The IITK documentation repository consists of hundreds of legacy HTML pages. Rebuilding the entire repository using React or Next.js would introduce unnecessary complexity, potentially break existing URLs, and require extensive infrastructure changes.
 
-A conventional RAG system might retrieve a paragraph describing the configuration process.
+Instead, Padfoot augments the existing documentation without replacing its underlying architecture.
 
-Padfoot additionally:
+### 5.1 Automated Widget Injection
 
-Identifies the relevant documentation section.
-Retrieves screenshots associated with that section.
-Reranks the screenshots using OCR overlap and page relevance.
-Groups related screenshots into a visual context.
-Sends the instructions and screenshots together to the vision-language model.
-Generates an answer grounded in both textual instructions and visual evidence.
-Sequential UI Understanding
+A lightweight Python utility (`inject_widget.py`) iterates through the static `HTML/` directory and injects the required JavaScript and CSS references.
 
-A single screenshot rarely captures an entire technical procedure.
+The original documentation markup remains intact.
 
-By supplying multiple related screenshots simultaneously, Padfoot enables the VLM to interpret:
+### 5.2 Situational UI Awareness
 
-Changes between successive UI states.
-Multi-step configuration workflows.
-The relationship between written instructions and interface elements.
-Visual indicators, buttons, menus, and error dialogues.
+The vanilla JavaScript frontend (`widget.js`) captures the user's current documentation path using:
 
-This makes Padfoot particularly useful for software troubleshooting, institutional IT support, and procedural documentation.
-
-🖥️ Local Multimodal Inference
-
-Padfoot prioritizes local inference to support privacy-sensitive institutional deployments.
-
-Inference Stack
-Component	Technology
-Local orchestration	Ollama
-Vision-language model	Qwen2.5-VL 3B
-Fallback LLM	Gemini 2.5 Flash
-Backend	FastAPI
-Execution model	Asynchronous Python
-Hardware Optimization
-
-The local inference pipeline is optimized for consumer-grade GPUs, particularly NVIDIA RTX 3050 configurations with 4GB–6GB VRAM.
-
-To reduce memory consumption and inference overhead, Padfoot implements:
-
-Optimization	Configuration
-Image resizing	384 × 384
-Image compression	JPEG, quality 75
-Context window	num_ctx: 1024
-Maximum output tokens	num_predict: 128
-GPU layer allocation	num_gpu: 15
-Inference timeout	180 seconds
-
-These parameters are configured to reduce memory pressure and improve the reliability of local multimodal inference.
-
-Intelligent Fallback Routing
-
-Local inference can experience GPU contention, queueing, or timeouts.
-
-Padfoot handles these scenarios through asynchronous timeout management using asyncio.wait_for.
-
-mermaid
-flowchart TD
-    A["Multimodal Request"] --> B["Ollama: Qwen2.5-VL 3B"]
-    B --> C{"Inference Successful?"}
-
-    C -->|Yes| D["Return Multimodal Answer"]
-    C -->|No| E["Timeout / Error / No Relevant Images"]
-
-    E --> F["Gemini 2.5 Flash"]
-    F --> G["Text-Only RAG Response"]
-
-
-When local multimodal inference fails or relevant images are unavailable, the system gracefully falls back to semantic text retrieval using Gemini 2.5 Flash.
-
-Privacy note: Multimodal visual reasoning runs locally through Ollama. The Gemini fallback is a cloud-based text inference path, so its use requires appropriate handling of institutional data and API credentials.
-
-🌐 Frontend Architecture
-Non-Invasive Augmentation of Legacy Documentation
-
-Padfoot follows a static-first, zero-framework frontend philosophy.
-
-Instead of migrating the existing documentation repository to React, Next.js, or another SPA framework, it injects a lightweight assistant directly into the existing HTML pages.
-
-This preserves:
-
-Existing documentation URLs.
-Legacy HTML structure and styling.
-Static hosting compatibility.
-Browser-native rendering performance.
-Existing documentation workflows.
-Frontend Components
-Component	Responsibility
-widget.js	Floating assistant UI, API communication, and page-context detection
-widget.css	Scoped styling for the assistant
-inject_widget.py	Automated, idempotent widget injection across HTML files
-Situational UI Awareness
-
-The frontend captures the current documentation location using:
-
-javascript
+```javascript
 window.location.pathname
+```
 
+This information is passed to the backend as `source_page`, allowing the retrieval engine to prioritize information from the currently active documentation page.
 
-This information is passed to the backend as source_page.
+### 5.3 Native Multimodal Display
 
-The retrieval engine uses it to prioritize documentation chunks and screenshots associated with the page currently being viewed.
+When the backend returns an `images_used` array, the frontend dynamically renders:
 
-Native Multimodal Display
+- A horizontal gallery of relevant screenshots.
+- Rounded image thumbnails.
+- A custom CSS modal for full-size image viewing.
 
-When the backend returns an images_used array, the frontend dynamically renders:
+The result is a lightweight AI assistant integrated directly into the existing documentation interface.
 
-A horizontal screenshot gallery.
-Rounded image thumbnails.
-Full-size image previews.
-A custom CSS modal for visual inspection.
+---
 
-The assistant therefore remains integrated with the documentation experience rather than operating as a disconnected chatbot.
+## 6. Performance, Logging & Operational Telemetry
 
-📊 Observability & Logging
+Padfoot incorporates structured logging to expose the internal decisions made throughout the retrieval and inference pipeline.
 
-Padfoot includes structured operational logging to expose the internal decisions made throughout the retrieval and inference pipeline.
+### Operational Logging
 
-Example:
-
-text
-[INFO] Padfoot: [TEXT RETRIEVAL] Retrieved 4 chunks
-       from pages: ['Abaqus2019.html', 'Abaqus.html']
+```text
+[INFO] Padfoot: [TEXT RETRIEVAL] Retrieved 4 chunks from pages:
+       ['Abaqus2019.html', 'Abaqus.html']
 
 [INFO] Padfoot:   -> Selected: next.png
        | Score: 1.1502 | Page Match: True
@@ -273,99 +266,94 @@ text
 
 [INFO] Padfoot: [OLLAMA]
        Vision response received
-
+```
 
 These logs provide visibility into:
 
-Retrieved documentation pages.
-Selected screenshots and their ranking scores.
-OCR and page-match contributions.
-Multimodal context assembly.
-Local VLM execution.
-Fallback inference decisions.
-📁 Project Structure
-text
+1. Which documentation pages anchor the text retrieval process.
+2. How OCR and page-match modifiers influence image selection.
+3. How many screenshots are grouped for multimodal reasoning.
+4. Whether local VLM inference completes successfully.
+5. Whether the system activates the Gemini fallback.
+
+This makes the retrieval pipeline easier to inspect, debug, and optimize.
+
+---
+
+## 7. Technology Stack
+
+| Component | Technology |
+|---|---|
+| Backend | Python, FastAPI |
+| Text Embeddings | Sentence Transformers, all-MiniLM-L6-v2 |
+| Vector Database | ChromaDB |
+| Image Embeddings | SigLIP |
+| OCR | EasyOCR |
+| Local Vision-Language Model | Qwen2.5-VL 3B |
+| Local Inference Runtime | Ollama |
+| Cloud Fallback | Gemini 2.5 Flash |
+| Frontend | Vanilla JavaScript, HTML, CSS |
+| Image Processing | Pillow |
+| Asynchronous Execution | asyncio |
+
+---
+
+## 8. Repository Structure
+
+```text
 Padfoot/
-│
-├── HTML/
-│   ├── widget.js
-│   ├── widget.css
-│   ├── inject_widget.py
-│   └── *.html
-│
-├── chroma_db/
-│
-├── app.py
-├── ingest.py
-├── ingest_images.py
-│
-├── requirements.txt
-└── .env
+|
+|-- HTML/
+|   |-- widget.js              # Frontend logic and API communication
+|   |-- widget.css             # Floating assistant UI styles
+|   |-- inject_widget.py       # Automated widget injection
+|   |-- *.html                 # Legacy documentation pages
+|
+|-- chroma_db/                 # Persistent vector storage
+|
+|-- app.py                     # FastAPI backend and retrieval orchestrator
+|-- ingest.py                  # HTML parsing, chunking and text embeddings
+|-- ingest_images.py           # OCR extraction and image embeddings
+|-- requirements.txt           # Python dependencies
+|-- .env                       # Environment variables and API credentials
+```
 
-File / Directory	Description
-HTML/	Legacy static documentation repository
-widget.js	Frontend assistant and API client
-widget.css	Floating assistant styling
-inject_widget.py	Site-wide widget injection utility
-chroma_db/	Persistent ChromaDB vector store
-app.py	FastAPI retrieval and inference orchestrator
-ingest.py	HTML parsing, text chunking, and MiniLM embedding
-ingest_images.py	Screenshot processing, EasyOCR extraction, and SigLIP embedding
-requirements.txt	Python dependencies
-.env	Environment configuration and API credentials
-⚙️ Technology Stack
-Layer	Technology
-Backend	Python, FastAPI
-Frontend	Vanilla JavaScript, HTML, CSS
-Text Embeddings	Sentence Transformers, all-MiniLM-L6-v2
-Vector Database	ChromaDB
-Image Embeddings	SigLIP
-OCR	EasyOCR
-Local VLM	Qwen2.5-VL 3B
-Local Inference	Ollama
-Cloud Fallback	Gemini 2.5 Flash
-Async Execution	Python asyncio
-🚀 Why Padfoot?
-Traditional Documentation RAG	Padfoot
-Retrieves isolated text passages	Retrieves text-grounded procedural context
-Ignores embedded screenshots	Retrieves associated visual assets
-Treats images independently	Groups related screenshots
-Relies primarily on semantic similarity	Combines semantic, OCR, and page relevance
-Lacks awareness of the active page	Uses current browser navigation context
-Text-only answer synthesis	Multimodal answer synthesis
-Often requires a dedicated frontend	Augments existing static HTML pages
+---
 
-Padfoot is designed for environments where technical knowledge is distributed across written instructions, screenshots, diagrams, and interconnected documentation pages.
+## 9. Traditional RAG vs. Padfoot
 
-Its architecture demonstrates how multimodal retrieval can be integrated into existing institutional infrastructure without replacing the systems that already work.
+| Traditional Text-Only RAG | Padfoot |
+|---|---|
+| Retrieves isolated text paragraphs | Retrieves text-grounded procedural context |
+| Ignores embedded screenshots | Connects written instructions with relevant screenshots |
+| Treats images independently | Groups screenshots using documentation context |
+| Limited to textual reasoning | Supports reasoning across multiple images |
+| Cannot reliably explain visual UI states | Uses visual evidence to explain procedural workflows |
+| Often loses relationships between instructions and visual assets | Preserves associations between documentation pages and screenshots |
 
-🛣️ Future Roadmap
+The central distinction is that Padfoot does not simply add image retrieval to a conventional RAG system. It uses relationships between documentation, screenshots, and procedural sequences to construct a more complete retrieval context.
 
-The following improvements are planned:
+This architecture is particularly relevant to institutional IT support, employee onboarding, technical documentation, and complex software troubleshooting.
 
-SSE Streaming: Real-time token streaming from the Ollama backend to reduce perceived time-to-first-token latency.
-Semantic Retrieval Caching: Redis-based caching of high-confidence query embeddings and LLM responses.
-Conversational State Persistence: Session IDs and conversation-history buffers for multi-turn interactions.
-Workflow Graph Traversal: Representing documentation hyperlinks as a directed graph to retrieve relevant preceding and subsequent pages.
-Asynchronous Multimodal Batching: Improving concurrent image processing and Ollama inference throughput.
-Agentic Orchestration: Introducing specialized tool execution, such as querying server-status APIs when troubleshooting context indicates a possible infrastructure outage.
-🎯 Intended Applications
-Institutional IT helpdesks and technical support.
-Software installation and configuration guides.
-Enterprise knowledge management.
-Technical onboarding and employee training.
-Infrastructure troubleshooting.
-Academic and research documentation repositories.
-🔐 Security & Deployment Considerations
-Keep API credentials in environment variables.
-Never commit .env files or institutional secrets.
-Restrict access to backend inference endpoints appropriately.
-Treat cloud fallback as a separate data-processing boundary.
-Keep the local vector database and source documentation within the intended institutional security perimeter.
-👨‍💻 Author
+---
 
-Chaitanya Vishnoi
+## 10. Future Roadmap
 
-Developed as a multimodal documentation intelligence system, initially targeting the IIT Kanpur Computer Centre's legacy information repository.
+Padfoot is an evolving systems engineering project. Planned improvements include:
 
-Padfoot — Retrieve workflows, not just paragraphs. 🐾
+- [ ] **Server-Sent Events (SSE) Streaming:** Implement real-time token streaming from the Ollama backend to reduce perceived Time-To-First-Token (TTFT) latency.
+- [ ] **Semantic Retrieval Caching:** Integrate Redis to cache high-confidence embeddings and LLM responses, avoiding repeated inference for common queries.
+- [ ] **Conversational State Persistence:** Introduce session IDs and conversation-history buffers to support persistent interactions.
+- [ ] **Advanced Workflow Graph Traversal:** Represent the HTML hyperlink structure as a directed graph, allowing retrieval of related pages through Next Page and Previous Page links.
+- [ ] **Asynchronous Multimodal Batching:** Improve concurrent visual query processing on shared GPU infrastructure.
+- [ ] **Agentic Orchestration:** Enable specialized operations, such as querying server-status APIs, when documentation context indicates a potential infrastructure issue.
+
+---
+
+## 11. Project Philosophy
+
+Padfoot is built around a simple principle:
+
+**Technical knowledge should be retrieved in the context in which it was originally documented.**
+
+By connecting semantic retrieval, visual evidence, procedural sequences, and local multimodal reasoning, Padfoot aims to make institutional knowledge more accessible without requiring institutions to abandon their existing infrastructure.
